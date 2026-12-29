@@ -15,10 +15,17 @@
 // 1 for a simple iterator, more for one which wraps another iterator.
 // Before the loop it is at skip = 1, as usual.
 //
+// A closure is reported as the function or method which contains it,
+// and a closure in a package variable is reported as "init".
+// The runtime names closures func1, func2, etc.,
+// so a method with such a name and a value receiver looks like a closure
+// in a function named after the type, and is reported as this function.
+// To avoid this, rename the method or use a pointer receiver.
+//
 // Panic behavior:
 //   - All Caller* functions panic when skip exceeds the call stack.
 //   - CallerMethodName and CallerTypeMethodName panic when the caller
-//     is a top-level function (no receiver type).
+//     is a top-level function or a closure in it (no receiver type).
 //     They are designed for use inside methods.
 //   - CallerFuncName handles both functions and methods without panicking.
 //   - CallerPkg and CallerPkgPath panic if the call stack entry is
@@ -71,6 +78,7 @@ func CallerPkgPath(skip int) string {
 }
 
 // CallerFuncName returns the function or method name of the caller at the given stack depth.
+// For a closure it returns the name of the enclosing function or method.
 // Unlike CallerMethodName, it works for both top-level functions and methods without panicking.
 func CallerFuncName(skip int) string {
 	return funcName(callerName(callDepthBase + skip))
@@ -79,7 +87,7 @@ func CallerFuncName(skip int) string {
 // CallerMethodName returns the method name of the caller at the given stack depth.
 // For a method "pkg.Type.Method" it returns "Method".
 // For a closure "pkg.Type.Method.func1" it returns "Method".
-// It panics if the caller is a top-level function.
+// It panics if the caller is a top-level function or a closure in it.
 func CallerMethodName(skip int) string {
 	return methodName(callerName(callDepthBase + skip))
 }
@@ -88,7 +96,7 @@ func CallerMethodName(skip int) string {
 // with any pointer-receiver parentheses and type arguments stripped
 // (e.g. both "(*T).M" and "(*T[int]).M" become "T.M").
 // For a closure it returns "EnclosingType.EnclosingMethod".
-// It panics if the caller is a top-level function.
+// It panics if the caller is a top-level function or a closure in it.
 func CallerTypeMethodName(skip int) string {
 	return stripTypeRef(typeMethodName(callerName(callDepthBase + skip)))
 }
@@ -105,31 +113,30 @@ func callerName(skip int) string {
 
 // pkgPath returns the full package path from a runtime function name.
 func pkgPath(name string) string {
-	path, _ := splitName(name)
+	path, _, _ := splitName(name)
 	return path
 }
 
 // pkgName returns the last element of the package path from a runtime function name.
 func pkgName(name string) string {
-	path, _ := splitName(name)
+	path, _, _ := splitName(name)
 	return path[strings.LastIndexByte(path, '/')+1:]
 }
 
-// typeMethodName returns the "type.method" (or "func.funcN") portion
-// of a runtime function name, dropping the package path.
-// It panics if the name refers to a top-level function.
+// typeMethodName returns the "type.method" portion of a runtime function name,
+// dropping the package path.
+// It panics if the name refers to a top-level function or a closure in it.
 func typeMethodName(name string) string {
-	_, elems := splitName(name)
-	if len(elems) == 1 {
+	_, recv, method := splitName(name)
+	if recv == "" {
 		panic(fmt.Sprintf("not a method name: %s", name))
 	}
-	return elems[0] + "." + elems[1]
+	return recv + "." + method
 }
 
 // methodName extracts the method name from the "type.method" portion of
 // a runtime function name.
-// It panics if the name refers to a top-level function;
-// for closures inside a top-level function it returns "funcN".
+// It panics if the name refers to a top-level function or a closure in it.
 func methodName(name string) string {
 	_, method, _ := strings.Cut(typeMethodName(name), ".")
 	return method
@@ -139,11 +146,8 @@ func methodName(name string) string {
 // Unlike methodName, it handles top-level functions without panicking
 // (returns the function name directly).
 func funcName(name string) string {
-	_, elems := splitName(name)
-	if len(elems) == 1 {
-		return elems[0]
-	}
-	return elems[1]
+	_, _, fn := splitName(name)
+	return fn
 }
 
 // stripTypeRef removes the pointer-receiver parentheses from a "(*T).method" name,
@@ -156,42 +160,46 @@ func stripTypeRef(name string) string {
 	return name
 }
 
-// splitName splits a runtime function name into the unescaped package path
-// and elements of the symbol.
+// splitName splits a runtime function name into the unescaped package path,
+// the receiver type (empty for a function) and the name of the function or method.
 //
 // The path "a/b%2ev1" becomes "a/b.v1".
-// The symbol depends on where the calling code is:
+// The rest depends on where the calling code is:
 //
-//	function                                   F                  [F]
-//	  closure                                  F.func1            [F func1]
-//	  closure in a closure                     F.func1.1          [F func1 1]
-//	  closure, when F is inlined in a closure  F.1                [F 1]
-//	  body of a range-over-func loop           F-range1           [F]
-//	  body of a nested loop                    F-range1-range1    [F]
-//	  closure in a loop body                   F-range1.1         [F 1]
-//	  loop body in a closure                   F.func1-range1     [F func1]
-//	  iterator returned by F (a closure)       F.func1            [F func1]
-//	generic function                           F[...]             [F]
-//	  closure                                  F[...].func1       [F func1]
-//	method                                     T.M                [T M]
-//	method with a pointer receiver             (*T).M             [(*T) M]
-//	  closure                                  (*T).M.func1       [(*T) M func1]
-//	  body of a range-over-func loop           (*T).M-range1      [(*T) M]
-//	  closure in a loop body                   (*T).M-range1.1    [(*T) M 1]
-//	generic method                             (*T).M[...]        [(*T) M]
-//	method of a generic type                   (*T[...]).M        [(*T) M]
-//	generic method of a generic type           (*T[...]).M[...]   [(*T) M]
-//	func init                                  init.0             [init]
-//	  closure                                  init.0.func1       [init func1]
-//	  body of a range-over-func loop           init.0-range1      [init]
-//	closure in a package variable              init.func1         [init func1]
-func splitName(name string) (path string, symbolElems []string) {
+//	function                                   F                  F
+//	  closure                                  F.func1            F
+//	  closure in a closure                     F.func1.1          F
+//	  closure, when F is inlined in a closure  F.1                F
+//	  body of a range-over-func loop           F-range1           F
+//	  body of a nested loop                    F-range1-range1    F
+//	  closure in a loop body                   F-range1.1         F
+//	  loop body in a closure                   F.func1-range1     F
+//	  iterator returned by F (a closure)       F.func1            F
+//	generic function                           F[...]             F
+//	  closure                                  F[...].func1       F
+//	method                                     T.M                T, M
+//	method with a pointer receiver             (*T).M             (*T), M
+//	  closure                                  (*T).M.func1       (*T), M
+//	  body of a range-over-func loop           (*T).M-range1      (*T), M
+//	  closure in a loop body                   (*T).M-range1.1    (*T), M
+//	generic method                             (*T).M[...]        (*T), M
+//	method of a generic type                   (*T[...]).M        (*T), M
+//	generic method of a generic type           (*T[...]).M[...]   (*T), M
+//	func init                                  init.0             init
+//	  closure                                  init.0.func1       init
+//	  body of a range-over-func loop           init.0-range1      init
+//	closure in a package variable              init.func1         init
+//	method named like a closure                T.func1            T (wrong)
+//	  with a pointer receiver                  (*T).func1         (*T), func1
+func splitName(name string) (path, recv, fn string) {
 	start := strings.LastIndexByte(name, '/') + 1
 	pos := strings.IndexByte(name[start:], '.')
 	if pos == -1 {
 		panic(fmt.Sprintf("bad runtime func name: %s", name))
 	}
-	return unescapePkgPath(name[:start+pos]), splitSymbol(name[start+pos+1:])
+	path = unescapePkgPath(name[:start+pos])
+	recv, fn = splitSymbol(name[start+pos+1:])
+	return path, recv, fn
 }
 
 // unescapePkgPath restores dots (in the last element of the path)
@@ -210,20 +218,26 @@ func unescapePkgPath(path string) string {
 	}
 }
 
-// splitSymbol splits a symbol into dot-separated elements,
+// splitSymbol splits a symbol into the receiver type (empty for a function)
+// and the name of the function or method,
 // dropping these additions of the compiler and runtime:
 //   - "[...]" in place of type arguments;
 //   - "-rangeN" for the body of a range-over-func loop;
-//   - ".N" right after "init": it tells apart init functions of the package.
-//     Elsewhere N is the number of a closure, so it stays, like "funcN".
-func splitSymbol(symbol string) []string {
+//   - ".funcN" and ".N" for a closure;
+//   - ".N" after "init", which tells apart init functions of the package.
+func splitSymbol(symbol string) (recv, fn string) {
 	elems := strings.Split(strings.ReplaceAll(symbol, "[...]", ""), ".")
 	for i := range elems {
 		elems[i], _, _ = strings.Cut(elems[i], "-")
 	}
-	if len(elems) > 1 && elems[0] == "init" && isNumber(elems[1]) {
-		elems = elems[1:]
-		elems[0] = "init"
+	if len(elems) == 1 {
+		return "", elems[0]
 	}
-	return elems
+	// Functions have no pointer receiver, so "(*T).func1" is always a method.
+	isPtrMethod := strings.HasPrefix(elems[0], "(*")
+	isNumbered := isNumber(strings.TrimPrefix(elems[1], "func"))
+	if isNumbered && !isPtrMethod {
+		return "", elems[0]
+	}
+	return elems[0], elems[1]
 }

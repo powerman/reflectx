@@ -13,6 +13,8 @@ var initFuncName string
 
 func init() { initFuncName = reflectx.CallerFuncName(0) }
 
+var varClosureFuncName = func() string { return reflectx.CallerFuncName(0) }
+
 type valRecv struct{}
 
 func (valRecv) typeName() string { return reflectx.CallerTypeMethodName(0) }
@@ -136,6 +138,7 @@ func TestCallerMethodNamePanics(tt *testing.T) {
 	t := check.Must(tt)
 
 	t.Panic(func() { topMethod() })
+	t.Panic(func() { reflectx.CallerMethodName(0) })
 }
 
 func TestCallerFuncName(tt *testing.T) {
@@ -149,6 +152,11 @@ func TestCallerFuncName(tt *testing.T) {
 	t.Equal(topGenericFuncName[int](), "topGenericFuncName")
 	t.Equal(topRangeFuncName(), "topRangeFuncName")
 	t.Equal(initFuncName, "init")
+
+	// From a closure — returns the enclosing function name.
+	closure := func() string { return reflectx.CallerFuncName(0) }
+	t.Equal(closure(), "TestCallerFuncName")
+	t.Equal(varClosureFuncName(), "init")
 }
 
 func TestCallerTypeMethodName(tt *testing.T) {
@@ -171,6 +179,7 @@ func TestCallerTypeMethodNamePanics(tt *testing.T) {
 	t := check.Must(tt)
 
 	t.Panic(func() { topTypeName() })
+	t.Panic(func() { reflectx.CallerTypeMethodName(0) })
 }
 
 func TestCallerPkg_skip(tt *testing.T) {
