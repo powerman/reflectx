@@ -102,9 +102,10 @@ func TestMethodsOfPanics(tt *testing.T) {
 	tt.Parallel()
 	t := check.Must(tt)
 
-	t.Panic(func() { reflectx.MethodsOf(nil) })
-	t.Panic(func() { reflectx.MethodsOf("not a pointer to interface") })
-	t.Panic(func() { reflectx.MethodsOf(struct{}{}) })
+	const wantPanic = "^require pointer to interface$"
+	t.PanicMatch(func() { reflectx.MethodsOf(nil) }, wantPanic)
+	t.PanicMatch(func() { reflectx.MethodsOf("not a pointer to interface") }, wantPanic)
+	t.PanicMatch(func() { reflectx.MethodsOf(struct{}{}) }, wantPanic)
 }
 
 func TestCallerPkg(tt *testing.T) {

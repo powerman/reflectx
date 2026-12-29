@@ -52,7 +52,7 @@ const callDepthBase = 2
 // v must be a pointer to an interface, e.g. new(Service).
 func MethodsOf(v any) []string {
 	typ := reflect.TypeOf(v)
-	if typ.Kind() != reflect.Pointer || typ.Elem().Kind() != reflect.Interface {
+	if typ == nil || typ.Kind() != reflect.Pointer || typ.Elem().Kind() != reflect.Interface {
 		panic("require pointer to interface")
 	}
 	typ = typ.Elem()
