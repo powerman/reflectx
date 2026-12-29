@@ -62,6 +62,19 @@ func (*closureRecv) sendTypeName(names chan<- string) {
 //go:noinline
 func call(f func()) { f() }
 
+// helperRecv has methods which get their names from the same line of a shared helper.
+type helperRecv struct{}
+
+func (helperRecv) first() string          { return inlinedHelper() }
+func (helperRecv) second() string         { return inlinedHelper() }
+func (helperRecv) firstNoInline() string  { return notInlinedHelper() }
+func (helperRecv) secondNoInline() string { return notInlinedHelper() }
+
+func inlinedHelper() string { return reflectx.CallerMethodName(1) }
+
+//go:noinline
+func notInlinedHelper() string { return reflectx.CallerMethodName(1) }
+
 type pkgPathTest struct{}
 
 func (pkgPathTest) callerPkgPath() string { return reflectx.CallerPkgPath(0) }
@@ -166,6 +179,20 @@ func TestCallerMethodName(tt *testing.T) {
 	t.Equal(closure(), "method")
 }
 
+// Names are cached, so a repeated call must return the name of its own caller.
+func TestCallerMethodName_repeated(tt *testing.T) {
+	tt.Parallel()
+	t := check.Must(tt)
+
+	for range 2 {
+		t.Equal(helperRecv{}.first(), "first")
+		t.Equal(helperRecv{}.second(), "second")
+		t.Equal(helperRecv{}.firstNoInline(), "firstNoInline")
+		t.Equal(helperRecv{}.secondNoInline(), "secondNoInline")
+		t.Panic(func() { reflectx.CallerMethodName(0) })
+	}
+}
+
 func TestCallerMethodNamePanics(tt *testing.T) {
 	tt.Parallel()
 	t := check.Must(tt)
@@ -256,4 +283,20 @@ func TestCaller_skipExceedsStack(tt *testing.T) {
 	t.PanicMatch(func() { reflectx.CallerFuncName(skip) }, wantPanic)
 	t.PanicMatch(func() { reflectx.CallerMethodName(skip) }, wantPanic)
 	t.PanicMatch(func() { reflectx.CallerTypeMethodName(skip) }, wantPanic)
+}
+
+func BenchmarkCallerMethodName(b *testing.B) {
+	b.ReportAllocs()
+	for b.Loop() {
+		valRecv{}.method()
+	}
+}
+
+func BenchmarkCallerMethodName_parallel(b *testing.B) {
+	b.ReportAllocs()
+	b.RunParallel(func(pb *testing.PB) {
+		for pb.Next() {
+			valRecv{}.method()
+		}
+	})
 }

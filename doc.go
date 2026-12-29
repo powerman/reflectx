@@ -4,7 +4,7 @@
 //
 // The Caller* functions — CallerPkg, CallerPkgPath, CallerMethodName,
 // CallerFuncName, CallerTypeMethodName — examine the program counter
-// of the calling function by using [runtime.Caller]. Each accepts a
+// of the calling function by using [runtime.Callers]. Each accepts a
 // skip parameter that controls how many stack frames to ascend:
 //   - 0 = the immediate caller of the Caller* function
 //   - 1 = the caller's caller, and so on.

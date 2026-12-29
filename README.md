@@ -95,8 +95,8 @@ Names of all methods of an interface:
 
 ## Limitations
 
-- Each `Caller*` call examines the stack and takes about 0.5 µs with a few allocations.
-  This is nothing next to a database query, but noticeable in a hot loop.
+- Each `Caller*` call examines the stack, which takes about 100 ns without allocations.
+  The first call from each place in the code is slower, then its result is cached.
 - A closure has no name of its own,
   so it is reported as the function or method which contains it.
 - Type arguments of generic types and functions are not available:

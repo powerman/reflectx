@@ -4,16 +4,24 @@ import (
 	"fmt"
 	urlpkg "net/url"
 	"reflect"
-	"runtime"
 	"runtime/debug"
 	"strings"
 	"sync"
 )
 
-// callDepthBase is the number of internal stack frames between
-// [runtime.Caller] and an exported function's immediate caller that
-// must always be skipped: callerName (1) + the exported function (1).
+// callDepthBase is the number of internal stack frames below
+// an exported function's immediate caller that must always be skipped:
+// nameCache.Caller (1) + the exported function (1).
 const callDepthBase = 2
+
+//nolint:gochecknoglobals // Caches of data which never changes while the program runs.
+var (
+	pkgNames        = nameCache{Parse: func(name string) string { return pkgName(name, buildModules()) }}
+	pkgPaths        = nameCache{Parse: pkgPath}
+	funcNames       = nameCache{Parse: funcName}
+	methodNames     = nameCache{Parse: methodName}
+	typeMethodNames = nameCache{Parse: func(name string) string { return stripTypeRef(typeMethodName(name)) }}
+)
 
 // MethodsOf returns the names of all methods of the interface v points to,
 // in lexicographic order.
@@ -50,21 +58,21 @@ func MethodsFor[T any]() []string {
 // The result may differ from the name in the package clause.
 // Use [CallerPkgPath] to get the exact path.
 func CallerPkg(skip int) string {
-	return pkgName(callerName(callDepthBase+skip), buildModules())
+	return pkgNames.Caller(callDepthBase + skip)
 }
 
 // CallerPkgPath returns the full package path of the caller at the
 // given stack depth. For a function in "a/b/pkg.Func" it returns
 // "a/b/pkg".
 func CallerPkgPath(skip int) string {
-	return pkgPath(callerName(callDepthBase + skip))
+	return pkgPaths.Caller(callDepthBase + skip)
 }
 
 // CallerFuncName returns the function or method name of the caller at the given stack depth.
 // For a closure it returns the name of the enclosing function or method.
 // Unlike CallerMethodName, it works for both top-level functions and methods without panicking.
 func CallerFuncName(skip int) string {
-	return funcName(callerName(callDepthBase + skip))
+	return funcNames.Caller(callDepthBase + skip)
 }
 
 // CallerMethodName returns the method name of the caller at the given stack depth.
@@ -72,7 +80,7 @@ func CallerFuncName(skip int) string {
 // For a closure "pkg.Type.Method.func1" it returns "Method".
 // It panics if the caller is a top-level function or a closure in it.
 func CallerMethodName(skip int) string {
-	return methodName(callerName(callDepthBase + skip))
+	return methodNames.Caller(callDepthBase + skip)
 }
 
 // CallerTypeMethodName returns the "Type.Method" name of the caller at the given stack depth,
@@ -81,7 +89,7 @@ func CallerMethodName(skip int) string {
 // For a closure it returns "EnclosingType.EnclosingMethod".
 // It panics if the caller is a top-level function or a closure in it.
 func CallerTypeMethodName(skip int) string {
-	return stripTypeRef(typeMethodName(callerName(callDepthBase + skip)))
+	return typeMethodNames.Caller(callDepthBase + skip)
 }
 
 // buildModules returns paths of all modules which have packages in the binary.
@@ -99,16 +107,6 @@ var buildModules = sync.OnceValue(func() map[string]bool {
 	}
 	return modules
 })
-
-// callerName returns the fully-qualified runtime function name of the
-// function skip frames up the call stack (0 = callerName itself).
-func callerName(skip int) string {
-	pc, _, _, ok := runtime.Caller(skip)
-	if !ok {
-		panic("skip exceeds the call stack")
-	}
-	return runtime.FuncForPC(pc).Name()
-}
 
 // pkgPath returns the full package path from a runtime function name.
 func pkgPath(name string) string {
