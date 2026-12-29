@@ -34,12 +34,8 @@ func (genRecv[T]) method() string       { return reflectx.CallerMethodName(0) }
 func (*genRecv[T]) ptrTypeName() string { return reflectx.CallerTypeMethodName(0) }
 func (*genRecv[T]) ptrMethod() string   { return reflectx.CallerMethodName(0) }
 
-// Functions with a range-over-func loop must not be inlined,
-// because Go before 1.27 names bodies of their loops after the wrong function.
-
 type rangeRecv struct{}
 
-//go:noinline
 func (rangeRecv) typeName() (name string) {
 	for range once {
 		name = reflectx.CallerTypeMethodName(0)
@@ -47,13 +43,24 @@ func (rangeRecv) typeName() (name string) {
 	return name
 }
 
-//go:noinline
 func (rangeRecv) method() (name string) {
 	for range once {
 		name = reflectx.CallerMethodName(0)
 	}
 	return name
 }
+
+type closureRecv struct{}
+
+func (*closureRecv) sendTypeName(names chan<- string) {
+	call(func() { names <- reflectx.CallerTypeMethodName(0) })
+}
+
+// call must not be inlined, otherwise the compiler inlines f too,
+// and f does not become a separate function.
+//
+//go:noinline
+func call(f func()) { f() }
 
 type pkgPathTest struct{}
 
@@ -67,7 +74,6 @@ func topFuncName() string { return reflectx.CallerFuncName(0) }
 
 func topGenericFuncName[T any]() string { return reflectx.CallerFuncName(0) }
 
-//go:noinline
 func topRangeFuncName() (name string) {
 	for range once {
 		name = reflectx.CallerFuncName(0)
@@ -172,6 +178,22 @@ func TestCallerTypeMethodName(tt *testing.T) {
 	// A closure inside a function reports its enclosing context.
 	closure := func() string { return valRecv{}.typeName() }
 	t.Equal(closure(), "valRecv.typeName")
+}
+
+// The compiler creates a copy of a closure for each place where its function is inlined,
+// and this place must not affect the reported name.
+func TestCallerTypeMethodName_inlinedClosure(tt *testing.T) {
+	tt.Parallel()
+	t := check.Must(tt)
+
+	names := make(chan string, 1)
+
+	(&closureRecv{}).sendTypeName(names)
+	t.Equal(<-names, "closureRecv.sendTypeName")
+
+	// Here it is inlined into a wrapper which the compiler creates for the go statement.
+	go (&closureRecv{}).sendTypeName(names)
+	t.Equal(<-names, "closureRecv.sendTypeName")
 }
 
 func TestCallerTypeMethodNamePanics(tt *testing.T) {
