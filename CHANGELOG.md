@@ -5,6 +5,62 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.0] - 2026-12-29
+
+### 🚀 Added
+
+- Add MethodsFor to list methods of an interface type by @powerman in [c561316]
+
+### 🔔 Changed
+
+- Require Go 1.26 by @powerman in [6cf1049]
+- Order tasks in mise.toml like the template by @powerman in [8b30227]
+
+### 🐛 Fixed
+
+- Parse runtime func names for generics, init, range-over-func and dotted paths by @powerman in [075565b]
+- Panic clearly when Caller skip exceeds the call stack by @powerman in [539a105]
+- **⚠️ BREAKING!** Report closures as their enclosing function or method by @powerman in [a766ad7]
+- **⚠️ BREAKING!** Require Go 1.27 to get correct names of inlined closures by @powerman in [1cffbb0]
+- **⚠️ BREAKING!** Drop major version from CallerPkg for module root packages by @powerman in [016b9d5]
+- Panic with the documented message for untyped nil in MethodsOf by @powerman in [d92e029]
+
+### ⚡ Performance
+
+- Cache names returned by Caller functions by @powerman in [a4e5d46]
+
+### 📚 Documentation
+
+- Explain Caller skip inside range-over-func loops by @powerman in [3e8d5e5]
+- Clarify Caller comments on closures, loops and receivers by @powerman in [c40ac80]
+- Add rationale, quick start and limitations to README by @powerman in [c6fef70]
+
+### 📦️ Dependencies
+
+- **(deps)** Upgrade go and golangci-lint by @powerman in [c9aaaa3]
+- **(deps)** Upgrade go modules by @powerman in [7b68d25]
+- **(deps)** Upgrade go and golangci-lint by @powerman in [4d87636]
+- **(deps)** Mise up by @powerman in [8bddd94]
+
+[0.2.0]: https://github.com/powerman/reflectx/compare/v0.1.1..v0.2.0
+[c9aaaa3]: https://github.com/powerman/reflectx/commit/c9aaaa30f90c7c6611afd55b1cea37f8dab44125
+[7b68d25]: https://github.com/powerman/reflectx/commit/7b68d255ec8298d4c217a48efb1d4d7509847b3e
+[4d87636]: https://github.com/powerman/reflectx/commit/4d87636edad06b165075d3514b4c23e2af2ecbc5
+[6cf1049]: https://github.com/powerman/reflectx/commit/6cf1049f592f2f8220bde53a2747c3ce0f95b3ba
+[8bddd94]: https://github.com/powerman/reflectx/commit/8bddd94b7377cf9f1e7e6060b9832c19841d8dc6
+[8b30227]: https://github.com/powerman/reflectx/commit/8b30227719264ed10760de7200582a8b4cb3849c
+[075565b]: https://github.com/powerman/reflectx/commit/075565b1507ea7df313d868196b98b99c49e133f
+[539a105]: https://github.com/powerman/reflectx/commit/539a105f0b49551d6730b30631343de3fae5f53b
+[3e8d5e5]: https://github.com/powerman/reflectx/commit/3e8d5e548fd00dd670965bb5571565149b910f47
+[a766ad7]: https://github.com/powerman/reflectx/commit/a766ad7134d3dc3d879f77cc4b9c5ef48444477f
+[1cffbb0]: https://github.com/powerman/reflectx/commit/1cffbb05164141ce3cd649753ad0a1de1d8d0d18
+[016b9d5]: https://github.com/powerman/reflectx/commit/016b9d5dd10f90c8d26c8af5db0a53894bba113a
+[c40ac80]: https://github.com/powerman/reflectx/commit/c40ac808ada5d5a04c00a8ed5c9da74955dc54a4
+[d92e029]: https://github.com/powerman/reflectx/commit/d92e02902d537a42b7ec4c249047134ceb80e4e7
+[c561316]: https://github.com/powerman/reflectx/commit/c561316c01a3da297debf1e921f2a43f1f442272
+[c6fef70]: https://github.com/powerman/reflectx/commit/c6fef7062d469a68d68a5ff8830311e826ea9fa9
+[a4e5d46]: https://github.com/powerman/reflectx/commit/a4e5d460d5d558eba3cff425fab745f498135bdc
+
 ## [0.1.1] - 2026-07-12
 
 [0.1.1]: https://github.com/powerman/reflectx/compare/%40%7B10year%7D..v0.1.1
