@@ -38,7 +38,9 @@ import (
 	urlpkg "net/url"
 	"reflect"
 	"runtime"
+	"runtime/debug"
 	"strings"
+	"sync"
 )
 
 // callDepthBase is the number of internal stack frames between
@@ -62,12 +64,19 @@ func MethodsOf(v any) []string {
 }
 
 // CallerPkg returns the last element of the package path
-// of the caller at the given stack depth.
+// of the caller at the given stack depth, without the major version of the module.
 // For a function in "a/b/pkg.Func" it returns "pkg".
-// It may differ from the name in the package clause:
-// e.g. for "gopkg.in/yaml.v3" it returns "yaml.v3", not "yaml".
+//
+// The version is dropped only for a package in the root of a module:
+// it returns "foo" for the module "example.com/foo/v2" and "yaml" for "gopkg.in/yaml.v3",
+// but "v2" for the package "example.com/foo/api/v2" of the module "example.com/foo".
+// The version is kept if the binary has no information about this module:
+// e.g. it was built without modules, or the caller is in a plugin.
+//
+// The result may differ from the name in the package clause.
+// Use [CallerPkgPath] to get the exact path.
 func CallerPkg(skip int) string {
-	return pkgName(callerName(callDepthBase + skip))
+	return pkgName(callerName(callDepthBase+skip), buildModules())
 }
 
 // CallerPkgPath returns the full package path of the caller at the
@@ -101,6 +110,22 @@ func CallerTypeMethodName(skip int) string {
 	return stripTypeRef(typeMethodName(callerName(callDepthBase + skip)))
 }
 
+// buildModules returns paths of all modules which have packages in the binary.
+// It returns nil if the binary has no such information.
+//
+//nolint:gochecknoglobals // A cache of data which never changes while the program runs.
+var buildModules = sync.OnceValue(func() map[string]bool {
+	info, ok := debug.ReadBuildInfo()
+	if !ok {
+		return nil
+	}
+	modules := map[string]bool{info.Main.Path: true}
+	for _, dep := range info.Deps {
+		modules[dep.Path] = true
+	}
+	return modules
+})
+
 // callerName returns the fully-qualified runtime function name of the
 // function skip frames up the call stack (0 = callerName itself).
 func callerName(skip int) string {
@@ -118,9 +143,16 @@ func pkgPath(name string) string {
 }
 
 // pkgName returns the last element of the package path from a runtime function name.
-func pkgName(name string) string {
+// If this path is one of the modules, then its major version is dropped,
+// because it is not a name of a directory.
+func pkgName(name string, modules map[string]bool) string {
 	path, _, _ := splitName(name)
-	return path[strings.LastIndexByte(path, '/')+1:]
+	base := strings.TrimSuffix(path, "_test")
+	testSuffix := path[len(base):] // Not empty for an external test package.
+	if modules[base] {
+		base = trimMajorVersion(base)
+	}
+	return base[strings.LastIndexByte(base, '/')+1:] + testSuffix
 }
 
 // typeMethodName returns the "type.method" portion of a runtime function name,

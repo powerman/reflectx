@@ -69,6 +69,13 @@ func TestPkgPath(t *testing.T) {
 func TestPkgName(t *testing.T) {
 	t.Parallel()
 
+	modules := map[string]bool{
+		"example.com/foo/v2":  true,
+		"example.com/bar":     true,
+		"example.com/dot.v2":  true,
+		"example.com/x/video": true,
+		"gopkg.in/yaml.v3":    true,
+	}
 	tests := []struct {
 		given     string
 		want      string
@@ -112,15 +119,27 @@ func TestPkgName(t *testing.T) {
 		{"example.com/yaml%2ev3.F", "yaml.v3", false},
 		{"example.com/yaml%252ev3.F.func1", "yaml.v3", false},
 		{"example.com/a-b.c/d-range1.F", "d-range1", false},
+		{"example.com/foo/v2.F", "foo", false},
+		{"example.com/foo/v2_test.F", "foo_test", false},
+		{"example.com/foo/v2/v2.F", "v2", false},
+		{"example.com/foo/v2/api/v2.F", "v2", false},
+		{"example.com/bar.F", "bar", false},
+		{"example.com/bar_test.F", "bar_test", false},
+		{"example.com/bar/v2.F", "v2", false},
+		{"example.com/dot%2ev2.F", "dot.v2", false},
+		{"example.com/x/video.F", "video", false},
+		{"gopkg.in/yaml%2ev3.F", "yaml", false},
+		{"gopkg.in/yaml%2ev3_test.F", "yaml_test", false},
+		{"gopkg.in/unknown%2ev3.F", "unknown.v3", false},
 	}
 	for _, tc := range tests {
 		t.Run(tc.given, func(tt *testing.T) {
 			tt.Parallel()
 			t := check.Must(tt)
 			if tc.wantPanic {
-				t.Panic(func() { pkgName(tc.given) })
+				t.Panic(func() { pkgName(tc.given, modules) })
 			} else {
-				t.Equal(pkgName(tc.given), tc.want)
+				t.Equal(pkgName(tc.given, modules), tc.want)
 			}
 		})
 	}
