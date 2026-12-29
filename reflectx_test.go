@@ -180,7 +180,8 @@ func TestCallerTypeMethodName(tt *testing.T) {
 	t.Equal(closure(), "valRecv.typeName")
 }
 
-// The compiler creates a copy of a closure for each place where its function is inlined,
+// The compiler creates a copy of a closure
+// for each place where its enclosing function is inlined,
 // and this place must not affect the reported name.
 func TestCallerTypeMethodName_inlinedClosure(tt *testing.T) {
 	tt.Parallel()
@@ -191,7 +192,7 @@ func TestCallerTypeMethodName_inlinedClosure(tt *testing.T) {
 	(&closureRecv{}).sendTypeName(names)
 	t.Equal(<-names, "closureRecv.sendTypeName")
 
-	// Here it is inlined into a wrapper which the compiler creates for the go statement.
+	// Here sendTypeName is inlined into a wrapper which the compiler creates for the go statement.
 	go (&closureRecv{}).sendTypeName(names)
 	t.Equal(<-names, "closureRecv.sendTypeName")
 }

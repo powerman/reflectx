@@ -9,17 +9,17 @@
 //   - 0 = the immediate caller of the Caller* function
 //   - 1 = the caller's caller, and so on.
 //
-// The body of a range-over-func loop is a separate stack frame, called by the iterator.
+// The body of a range-over-func loop is a separate function, called by the iterator.
 // So inside such a loop the caller of the enclosing function is at skip = 2+N,
 // where N is the number of the iterator's own frames:
 // 1 for a simple iterator, more for one which wraps another iterator.
-// Before the loop it is at skip = 1, as usual.
+// Outside the loop it is at skip = 1, as usual.
 //
 // A closure is reported as the function or method which contains it,
 // and a closure in a package variable is reported as "init".
 // The runtime names closures func1, func2, etc.,
 // so a method with such a name and a value receiver looks like a closure
-// in a function named after the type, and is reported as this function.
+// in a function named after the type, and is reported as that function.
 // To avoid this, rename the method or use a pointer receiver.
 //
 // Panic behavior:
@@ -144,7 +144,7 @@ func pkgPath(name string) string {
 
 // pkgName returns the last element of the package path from a runtime function name.
 // If this path is one of the modules, then its major version is dropped,
-// because it is not a name of a directory.
+// because it tells the version of the module, not the name of the package.
 func pkgName(name string, modules map[string]bool) string {
 	path, _, _ := splitName(name)
 	base := strings.TrimSuffix(path, "_test")
@@ -196,19 +196,21 @@ func stripTypeRef(name string) string {
 // the receiver type (empty for a function) and the name of the function or method.
 //
 // The path "a/b%2ev1" becomes "a/b.v1".
-// The rest depends on where the calling code is:
+// The rest of the name depends on where the calling code is:
 //
-//	function                                   F                  F
-//	  closure                                  F.func1            F
-//	  closure in a closure                     F.func1.1          F
-//	  closure, when F is inlined in a closure  F.1                F
-//	  body of a range-over-func loop           F-range1           F
-//	  body of a nested loop                    F-range1-range1    F
-//	  closure in a loop body                   F-range1.1         F
-//	  loop body in a closure                   F.func1-range1     F
-//	  iterator returned by F (a closure)       F.func1            F
-//	generic function                           F[...]             F
-//	  closure                                  F[...].func1       F
+//	calling code                               rest of the name   recv, fn
+//
+//	function                                   F                  "", F
+//	  closure                                  F.func1            "", F
+//	  closure in a closure                     F.func1.1          "", F
+//	  closure, when F is inlined in a closure  F.1                "", F
+//	  body of a range-over-func loop           F-range1           "", F
+//	  body of a nested loop                    F-range1-range1    "", F
+//	  closure in a loop body                   F-range1.1         "", F
+//	  loop body in a closure                   F.func1-range1     "", F
+//	  iterator returned by F (a closure)       F.func1            "", F
+//	generic function                           F[...]             "", F
+//	  closure                                  F[...].func1       "", F
 //	method                                     T.M                T, M
 //	method with a pointer receiver             (*T).M             (*T), M
 //	  closure                                  (*T).M.func1       (*T), M
@@ -217,11 +219,11 @@ func stripTypeRef(name string) string {
 //	generic method                             (*T).M[...]        (*T), M
 //	method of a generic type                   (*T[...]).M        (*T), M
 //	generic method of a generic type           (*T[...]).M[...]   (*T), M
-//	func init                                  init.0             init
-//	  closure                                  init.0.func1       init
-//	  body of a range-over-func loop           init.0-range1      init
-//	closure in a package variable              init.func1         init
-//	method named like a closure                T.func1            T (wrong)
+//	func init                                  init.0             "", init
+//	  closure                                  init.0.func1       "", init
+//	  body of a range-over-func loop           init.0-range1      "", init
+//	closure in a package variable              init.func1         "", init
+//	method named like a closure                T.func1            "", T (wrong)
 //	  with a pointer receiver                  (*T).func1         (*T), func1
 func splitName(name string) (path, recv, fn string) {
 	start := strings.LastIndexByte(name, '/') + 1
@@ -252,11 +254,11 @@ func unescapePkgPath(path string) string {
 
 // splitSymbol splits a symbol into the receiver type (empty for a function)
 // and the name of the function or method,
-// dropping these additions of the compiler and runtime:
+// dropping everything the compiler and runtime add to them:
 //   - "[...]" in place of type arguments;
 //   - "-rangeN" for the body of a range-over-func loop;
 //   - ".funcN" and ".N" for a closure;
-//   - ".N" after "init", which tells apart init functions of the package.
+//   - ".N" after "init", which distinguishes init functions of the package.
 func splitSymbol(symbol string) (recv, fn string) {
 	elems := strings.Split(strings.ReplaceAll(symbol, "[...]", ""), ".")
 	for i := range elems {
