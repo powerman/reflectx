@@ -6,7 +6,12 @@ import (
 	"github.com/powerman/check"
 
 	"github.com/powerman/reflectx"
+	dotted "github.com/powerman/reflectx/testdata/dotted.v1"
 )
+
+var initFuncName string
+
+func init() { initFuncName = reflectx.CallerFuncName(0) }
 
 type valRecv struct{}
 
@@ -20,6 +25,34 @@ func (*ptrRecv) typeName() string { return reflectx.CallerTypeMethodName(0) }
 func (*ptrRecv) method() string   { return reflectx.CallerMethodName(0) }
 func (*ptrRecv) pkg() string      { return reflectx.CallerPkg(0) }
 
+type genRecv[T any] struct{}
+
+func (genRecv[T]) typeName() string     { return reflectx.CallerTypeMethodName(0) }
+func (genRecv[T]) method() string       { return reflectx.CallerMethodName(0) }
+func (*genRecv[T]) ptrTypeName() string { return reflectx.CallerTypeMethodName(0) }
+func (*genRecv[T]) ptrMethod() string   { return reflectx.CallerMethodName(0) }
+
+// Functions with a range-over-func loop must not be inlined,
+// because Go before 1.27 names bodies of their loops after the wrong function.
+
+type rangeRecv struct{}
+
+//go:noinline
+func (rangeRecv) typeName() (name string) {
+	for range once {
+		name = reflectx.CallerTypeMethodName(0)
+	}
+	return name
+}
+
+//go:noinline
+func (rangeRecv) method() (name string) {
+	for range once {
+		name = reflectx.CallerMethodName(0)
+	}
+	return name
+}
+
 type pkgPathTest struct{}
 
 func (pkgPathTest) callerPkgPath() string { return reflectx.CallerPkgPath(0) }
@@ -29,6 +62,19 @@ func (pkgPathTest) callerPkgPath() string { return reflectx.CallerPkgPath(0) }
 func topTypeName() string { return reflectx.CallerTypeMethodName(0) }
 func topMethod() string   { return reflectx.CallerMethodName(0) }
 func topFuncName() string { return reflectx.CallerFuncName(0) }
+
+func topGenericFuncName[T any]() string { return reflectx.CallerFuncName(0) }
+
+//go:noinline
+func topRangeFuncName() (name string) {
+	for range once {
+		name = reflectx.CallerFuncName(0)
+	}
+	return name
+}
+
+// once is an iterator: the compiler turns the body of a loop over it into a separate function.
+func once(yield func() bool) { yield() }
 
 func TestMethodsOf(tt *testing.T) {
 	tt.Parallel()
@@ -59,6 +105,7 @@ func TestCallerPkg(tt *testing.T) {
 
 	t.Equal(valRecv{}.pkg(), "reflectx_test")
 	t.Equal((&ptrRecv{}).pkg(), "reflectx_test")
+	t.Equal(dotted.CallerPkg(), "dotted.v1")
 }
 
 func TestCallerPkgPath(tt *testing.T) {
@@ -66,6 +113,7 @@ func TestCallerPkgPath(tt *testing.T) {
 	t := check.Must(tt)
 
 	t.HasSuffix(pkgPathTest{}.callerPkgPath(), "/reflectx_test")
+	t.Equal(dotted.CallerPkgPath(), dotted.ReflectPkgPath())
 }
 
 func TestCallerMethodName(tt *testing.T) {
@@ -74,6 +122,9 @@ func TestCallerMethodName(tt *testing.T) {
 
 	t.Equal(valRecv{}.method(), "method")
 	t.Equal((&ptrRecv{}).method(), "method")
+	t.Equal(genRecv[int]{}.method(), "method")
+	t.Equal((&genRecv[int]{}).ptrMethod(), "ptrMethod")
+	t.Equal(rangeRecv{}.method(), "method")
 
 	// From a closure inside a method — returns the enclosing method name.
 	closure := func() string { return valRecv{}.method() }
@@ -95,6 +146,9 @@ func TestCallerFuncName(tt *testing.T) {
 
 	// From a top-level function — should NOT panic.
 	t.Equal(topFuncName(), "topFuncName")
+	t.Equal(topGenericFuncName[int](), "topGenericFuncName")
+	t.Equal(topRangeFuncName(), "topRangeFuncName")
+	t.Equal(initFuncName, "init")
 }
 
 func TestCallerTypeMethodName(tt *testing.T) {
@@ -103,6 +157,9 @@ func TestCallerTypeMethodName(tt *testing.T) {
 
 	t.Equal(valRecv{}.typeName(), "valRecv.typeName")
 	t.Equal((&ptrRecv{}).typeName(), "ptrRecv.typeName")
+	t.Equal(genRecv[int]{}.typeName(), "genRecv.typeName")
+	t.Equal((&genRecv[int]{}).ptrTypeName(), "genRecv.ptrTypeName")
+	t.Equal(rangeRecv{}.typeName(), "rangeRecv.typeName")
 
 	// A closure inside a function reports its enclosing context.
 	closure := func() string { return valRecv{}.typeName() }

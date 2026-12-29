@@ -21,6 +21,7 @@ package reflectx
 
 import (
 	"fmt"
+	urlpkg "net/url"
 	"reflect"
 	"runtime"
 	"strings"
@@ -46,8 +47,11 @@ func MethodsOf(v any) []string {
 	return names
 }
 
-// CallerPkg returns the package name of the caller at the given
-// stack depth. For a function in "a/b/pkg.Func" it returns "pkg".
+// CallerPkg returns the last element of the package path
+// of the caller at the given stack depth.
+// For a function in "a/b/pkg.Func" it returns "pkg".
+// It may differ from the name in the package clause:
+// e.g. for "gopkg.in/yaml.v3" it returns "yaml.v3", not "yaml".
 func CallerPkg(skip int) string {
 	return pkgName(callerName(callDepthBase + skip))
 }
@@ -74,7 +78,8 @@ func CallerMethodName(skip int) string {
 }
 
 // CallerTypeMethodName returns the "Type.Method" name of the caller at the given stack depth,
-// with any pointer-receiver parentheses stripped (e.g. "(*T).M" becomes "T.M").
+// with any pointer-receiver parentheses and type arguments stripped
+// (e.g. both "(*T).M" and "(*T[int]).M" become "T.M").
 // For a closure it returns "EnclosingType.EnclosingMethod".
 // It panics if the caller is a top-level function.
 func CallerTypeMethodName(skip int) string {
@@ -90,45 +95,25 @@ func callerName(skip int) string {
 
 // pkgPath returns the full package path from a runtime function name.
 func pkgPath(name string) string {
-	start := strings.LastIndexByte(name, '/') + 1
-	end := strings.IndexByte(name[start:], '.')
-	if end == -1 {
-		panic(fmt.Sprintf("bad runtime func name: %s", name))
-	}
-	return name[:start+end]
+	path, _ := splitName(name)
+	return path
 }
 
-// pkgName returns the package name (last path segment) from a runtime function name.
+// pkgName returns the last element of the package path from a runtime function name.
 func pkgName(name string) string {
-	start := strings.LastIndexByte(name, '/') + 1
-	end := strings.IndexByte(name[start:], '.')
-	if end == -1 {
-		panic(fmt.Sprintf("bad runtime func name: %s", name))
-	}
-	return name[start : start+end]
+	path, _ := splitName(name)
+	return path[strings.LastIndexByte(path, '/')+1:]
 }
 
 // typeMethodName returns the "type.method" (or "func.funcN") portion
 // of a runtime function name, dropping the package path.
 // It panics if the name refers to a top-level function.
 func typeMethodName(name string) string {
-	start := strings.LastIndexByte(name, '/') + 1
-	pos := strings.IndexByte(name[start:], '.')
-	if pos == -1 {
-		panic(fmt.Sprintf("bad runtime func name: %s", name))
-	}
-	start += pos + 1
-	pos = strings.IndexByte(name[start:], '.')
-	if pos == -1 {
+	_, elems := splitName(name)
+	if len(elems) == 1 {
 		panic(fmt.Sprintf("not a method name: %s", name))
 	}
-	end := strings.IndexByte(name[start+pos+1:], '.')
-	if end == -1 {
-		end = len(name)
-	} else {
-		end += start + pos + 1
-	}
-	return name[start:end]
+	return elems[0] + "." + elems[1]
 }
 
 // methodName extracts the method name from the "type.method" portion of
@@ -136,29 +121,19 @@ func typeMethodName(name string) string {
 // It panics if the name refers to a top-level function;
 // for closures inside a top-level function it returns "funcN".
 func methodName(name string) string {
-	name = typeMethodName(name)
-	pos := strings.IndexByte(name, '.')
-	if pos == -1 {
-		panic(fmt.Sprintf("not a method name: %s", name))
-	}
-	return name[pos+1:]
+	_, method, _ := strings.Cut(typeMethodName(name), ".")
+	return method
 }
 
 // funcName returns the function or method name from a runtime function name.
 // Unlike methodName, it handles top-level functions without panicking
 // (returns the function name directly).
 func funcName(name string) string {
-	start := strings.LastIndexByte(name, '/') + 1
-	pos := strings.IndexByte(name[start:], '.')
-	if pos == -1 {
-		panic(fmt.Sprintf("bad runtime func name: %s", name))
+	_, elems := splitName(name)
+	if len(elems) == 1 {
+		return elems[0]
 	}
-	start += pos + 1
-	pos = strings.IndexByte(name[start:], '.')
-	if pos == -1 {
-		return name[start:]
-	}
-	return methodName(name)
+	return elems[1]
 }
 
 // stripTypeRef removes the pointer-receiver parentheses from a "(*T).method" name,
@@ -169,4 +144,76 @@ func stripTypeRef(name string) string {
 		name = name[2:pos] + name[pos+1:]
 	}
 	return name
+}
+
+// splitName splits a runtime function name into the unescaped package path
+// and elements of the symbol.
+//
+// The path "a/b%2ev1" becomes "a/b.v1".
+// The symbol depends on where the calling code is:
+//
+//	function                                   F                  [F]
+//	  closure                                  F.func1            [F func1]
+//	  closure in a closure                     F.func1.1          [F func1 1]
+//	  closure, when F is inlined in a closure  F.1                [F 1]
+//	  body of a range-over-func loop           F-range1           [F]
+//	  body of a nested loop                    F-range1-range1    [F]
+//	  closure in a loop body                   F-range1.1         [F 1]
+//	  loop body in a closure                   F.func1-range1     [F func1]
+//	  iterator returned by F (a closure)       F.func1            [F func1]
+//	generic function                           F[...]             [F]
+//	  closure                                  F[...].func1       [F func1]
+//	method                                     T.M                [T M]
+//	method with a pointer receiver             (*T).M             [(*T) M]
+//	  closure                                  (*T).M.func1       [(*T) M func1]
+//	  body of a range-over-func loop           (*T).M-range1      [(*T) M]
+//	  closure in a loop body                   (*T).M-range1.1    [(*T) M 1]
+//	generic method                             (*T).M[...]        [(*T) M]
+//	method of a generic type                   (*T[...]).M        [(*T) M]
+//	generic method of a generic type           (*T[...]).M[...]   [(*T) M]
+//	func init                                  init.0             [init]
+//	  closure                                  init.0.func1       [init func1]
+//	  body of a range-over-func loop           init.0-range1      [init]
+//	closure in a package variable              init.func1         [init func1]
+func splitName(name string) (path string, symbolElems []string) {
+	start := strings.LastIndexByte(name, '/') + 1
+	pos := strings.IndexByte(name[start:], '.')
+	if pos == -1 {
+		panic(fmt.Sprintf("bad runtime func name: %s", name))
+	}
+	return unescapePkgPath(name[:start+pos]), splitSymbol(name[start+pos+1:])
+}
+
+// unescapePkgPath restores dots (in the last element of the path)
+// and special characters, which the compiler replaces with %xx.
+//
+// Go 1.27 escapes the path twice ("%252e") for a closure from a function
+// inlined into another package, so unescape while there is something to unescape.
+// This is safe because an import path can't contain a real '%'.
+func unescapePkgPath(path string) string {
+	for {
+		unescaped, err := urlpkg.PathUnescape(path)
+		if err != nil || unescaped == path {
+			return path
+		}
+		path = unescaped
+	}
+}
+
+// splitSymbol splits a symbol into dot-separated elements,
+// dropping these additions of the compiler and runtime:
+//   - "[...]" in place of type arguments;
+//   - "-rangeN" for the body of a range-over-func loop;
+//   - ".N" right after "init": it tells apart init functions of the package.
+//     Elsewhere N is the number of a closure, so it stays, like "funcN".
+func splitSymbol(symbol string) []string {
+	elems := strings.Split(strings.ReplaceAll(symbol, "[...]", ""), ".")
+	for i := range elems {
+		elems[i], _, _ = strings.Cut(elems[i], "-")
+	}
+	if len(elems) > 1 && elems[0] == "init" && isNumber(elems[1]) {
+		elems = elems[1:]
+		elems[0] = "init"
+	}
+	return elems
 }
