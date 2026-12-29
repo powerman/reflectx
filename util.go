@@ -1,9 +1,18 @@
 package reflectx
 
 import (
+	"reflect"
 	"strconv"
 	"strings"
 )
+
+func listMethods(typ reflect.Type) []string {
+	names := make([]string, typ.NumMethod())
+	for i := range typ.NumMethod() {
+		names[i] = typ.Method(i).Name
+	}
+	return names
+}
 
 // trimMajorVersion removes the major version suffix from a module path:
 // "/vN", or ".vN" for gopkg.in.

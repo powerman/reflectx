@@ -108,6 +108,32 @@ func TestMethodsOfPanics(tt *testing.T) {
 	t.PanicMatch(func() { reflectx.MethodsOf(struct{}{}) }, wantPanic)
 }
 
+func TestMethodsFor(tt *testing.T) {
+	tt.Parallel()
+	t := check.Must(tt)
+
+	type testInterface interface {
+		A()
+		B()
+	}
+	methods := reflectx.MethodsFor[testInterface]()
+	t.Len(methods, 2)
+	t.Equal(methods[0], "A")
+	t.Equal(methods[1], "B")
+}
+
+func TestMethodsForPanics(tt *testing.T) {
+	tt.Parallel()
+	t := check.Must(tt)
+
+	type testInterface interface{ A() }
+
+	const wantPanic = "^require interface type$"
+	t.PanicMatch(func() { reflectx.MethodsFor[int]() }, wantPanic)
+	t.PanicMatch(func() { reflectx.MethodsFor[struct{}]() }, wantPanic)
+	t.PanicMatch(func() { reflectx.MethodsFor[*testInterface]() }, wantPanic)
+}
+
 func TestCallerPkg(tt *testing.T) {
 	tt.Parallel()
 	t := check.Must(tt)

@@ -31,6 +31,7 @@
 //   - CallerPkg and CallerPkgPath panic if the call stack entry is
 //     malformed — this should never happen in practice.
 //   - MethodsOf panics when v is not a pointer to an interface.
+//   - MethodsFor panics when T is not an interface.
 package reflectx
 
 import (
@@ -48,19 +49,26 @@ import (
 // must always be skipped: callerName (1) + the exported function (1).
 const callDepthBase = 2
 
-// MethodsOf returns the names of all methods of the interface v points to.
+// MethodsOf returns the names of all methods of the interface v points to,
+// in lexicographic order.
 // v must be a pointer to an interface, e.g. new(Service).
 func MethodsOf(v any) []string {
 	typ := reflect.TypeOf(v)
 	if typ == nil || typ.Kind() != reflect.Pointer || typ.Elem().Kind() != reflect.Interface {
 		panic("require pointer to interface")
 	}
-	typ = typ.Elem()
-	names := make([]string, typ.NumMethod())
-	for i := range typ.NumMethod() {
-		names[i] = typ.Method(i).Name
+	return listMethods(typ.Elem())
+}
+
+// MethodsFor returns the names of all methods of the interface T,
+// in lexicographic order.
+// T must be an interface, e.g. MethodsFor[Service]().
+func MethodsFor[T any]() []string {
+	typ := reflect.TypeFor[T]()
+	if typ.Kind() != reflect.Interface {
+		panic("require interface type")
 	}
-	return names
+	return listMethods(typ)
 }
 
 // CallerPkg returns the last element of the package path

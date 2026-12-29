@@ -35,7 +35,25 @@ func ExampleMethodsOf() {
 	for _, name := range reflectx.MethodsOf(new(Service)) {
 		fmt.Println(name)
 	}
-	// Unordered output:
+	// Output:
+	// Create
+	// Delete
+	// Get
+}
+
+// ExampleMethodsFor shows how to enumerate all methods of an interface
+// which is known at compile time.
+func ExampleMethodsFor() {
+	type Service interface {
+		Create(ctx context.Context, _ any) error
+		Get(ctx context.Context, _ int64) (any, error)
+		Delete(ctx context.Context, _ int64) error
+	}
+
+	for _, name := range reflectx.MethodsFor[Service]() {
+		fmt.Println(name)
+	}
+	// Output:
 	// Create
 	// Delete
 	// Get
