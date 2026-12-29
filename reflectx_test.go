@@ -185,3 +185,16 @@ func TestCallerPkg_skip(tt *testing.T) {
 	checkPkg := func(skip int) string { return reflectx.CallerPkg(skip + 1) }
 	t.Equal(checkPkg(0), "reflectx_test")
 }
+
+func TestCaller_skipExceedsStack(tt *testing.T) {
+	tt.Parallel()
+	t := check.Must(tt)
+
+	const skip = 1000
+	const wantPanic = "^skip exceeds the call stack$"
+	t.PanicMatch(func() { reflectx.CallerPkg(skip) }, wantPanic)
+	t.PanicMatch(func() { reflectx.CallerPkgPath(skip) }, wantPanic)
+	t.PanicMatch(func() { reflectx.CallerFuncName(skip) }, wantPanic)
+	t.PanicMatch(func() { reflectx.CallerMethodName(skip) }, wantPanic)
+	t.PanicMatch(func() { reflectx.CallerTypeMethodName(skip) }, wantPanic)
+}

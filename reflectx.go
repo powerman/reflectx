@@ -10,6 +10,7 @@
 //   - 1 = the caller's caller, and so on.
 //
 // Panic behavior:
+//   - All Caller* functions panic when skip exceeds the call stack.
 //   - CallerMethodName and CallerTypeMethodName panic when the caller
 //     is a top-level function (no receiver type).
 //     They are designed for use inside methods.
@@ -89,7 +90,10 @@ func CallerTypeMethodName(skip int) string {
 // callerName returns the fully-qualified runtime function name of the
 // function skip frames up the call stack (0 = callerName itself).
 func callerName(skip int) string {
-	pc, _, _, _ := runtime.Caller(skip)
+	pc, _, _, ok := runtime.Caller(skip)
+	if !ok {
+		panic("skip exceeds the call stack")
+	}
 	return runtime.FuncForPC(pc).Name()
 }
 
