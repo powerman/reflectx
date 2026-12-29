@@ -9,6 +9,12 @@
 //   - 0 = the immediate caller of the Caller* function
 //   - 1 = the caller's caller, and so on.
 //
+// The body of a range-over-func loop is a separate stack frame, called by the iterator.
+// So inside such a loop the caller of the enclosing function is at skip = 2+N,
+// where N is the number of the iterator's own frames:
+// 1 for a simple iterator, more for one which wraps another iterator.
+// Before the loop it is at skip = 1, as usual.
+//
 // Panic behavior:
 //   - All Caller* functions panic when skip exceeds the call stack.
 //   - CallerMethodName and CallerTypeMethodName panic when the caller
